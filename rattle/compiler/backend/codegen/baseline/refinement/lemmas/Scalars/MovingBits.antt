@@ -4,14 +4,16 @@
 -- The operators that count or move the bits of an integer of up to 64 bits. A whole word gives what
 -- the low bits alone would.
 
-from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use
+    bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Is, Placement, ◌▹◌
 from Rattle.assembler.specs.Machine use Core, negate, signed_shr, wrap
-from Rattle.x64_refinement.specs.Instructions use Or, Rax, Rcx, Shift, ShiftImm
+from RattleFunction.Proofs.Blocks use by_test
+from Rattle.x64_refinement.specs.Instructions use Or, Rax, Rcx, Rdx, Shift, ShiftImm
 from Rattle.x64_refinement.specs.Internal.Codegen use Extend, int_width
 from Rattle.x64_refinement.specs.Internal.Frame use an_int
 from Rattle.x64_refinement.specs.Internal.Number.Integer use
-    IntegerUnary, MoveBits, ReverseIn, Rotate, bits_in, rightward
+    IntegerUnary, LeadingZerosWord, MoveBits, ReverseIn, Rotate, SkipZeroHighHalf, bits_in, rightward
 from Rattle.x64_refinement.specs.Lemmas.Activation use
     Activation, Aim, At, Heap, PublicIn, assuming, go, go_any
 from Rattle.x64_refinement.specs.Lemmas.Invariant use kept
@@ -48,8 +50,10 @@ from RattleLanguage.Syntax use
     trailing_zeros, u128, wrapping
 from RattleLanguage.Value use Provenance, Value, fits, from_bits, int, is_signed, to_bits, width
 from RattleLemmas.Bits use count_leading_zeros, count_low_ones, count_trailing_zeros
-from RattleLemmas.Proofs.Bits.Counting use count_leading_zeros-le, count_trailing_zeros-le
-from RattleLemmas.Proofs.Numbers use div-two-pow-suc, mod-two-pow-suc
+from RattleLemmas.Proofs.Bits.Counting use
+    count_leading_zeros-le, count_leading_zeros_highest, count_leading_zeros_unique,
+    count_trailing_zeros-le
+from RattleLemmas.Proofs.Numbers use div-two-pow-lt, div-two-pow-suc, mod-two-pow-suc
 from RattleMachine.Thread use Computation
 from native.Bits use
     bit_and-two-pow-sub-one, digit_laws, eq_of_test_bit-eq, eq_of_test_bit-eq_of_lt,
@@ -57,8 +61,9 @@ from native.Bits use
     test_bit-mul-two-pow-add_of_lt, test_bit-suc, test_bit-zero, test_bit_def,
     test_bit_of_lt-two-pow, two-pow-pos
 from native.Bool use eqb, ltb
-from native.Nat use add-mod-mod, mod-eq_of_lt, mod-lt
-from std.Bool use Bool, cond, false, true, ◌&&◌
+from native.Nat use
+    add-mod-mod, div-lt_iff_lt-mul, le-div_iff_mul-le, mod-eq_of_lt, mod-lt, pow-add, pow-suc
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.Logic use inl, ◌⊎◌
 from std.Option use some
 from std.Path use ap, ap₂, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -94,6 +99,98 @@ leading_in_word total x is_within is_small =
       wider_leading total (64 - total) x is_small
       ∙ ap (λ it. count_leading_zeros it x) (omega only is_within) in
     omega only (wider, same_leading total x, count_leading_zeros-le total x, is_within)
+
+leading_in_high_half : (half x : ℕ)
+    → 0 < x / 2 ^ half
+    → x < 2 ^ (half + half)
+    → count_leading_zeros half (x / 2 ^ half) ≡ count_leading_zeros (half + half) x
+leading_in_high_half half x positive fits =
+    let divisor = 2 ^ half in
+    let (place, adds_up, below_high, above_high) =
+      count_leading_zeros_highest half (x / divisor) positive (div-two-pow-lt half half fits) in
+    let below : 2 ^ place * divisor ≤ x =
+      (le-div_iff_mul-le {x = 2 ^ place} {y = x} (two-pow-pos half)).0 below_high in
+    let above : x < 2 ^ suc place * divisor =
+      (div-lt_iff_lt-mul {x = x} {y = 2 ^ suc place} (two-pow-pos half)).0 above_high in
+    count_leading_zeros_unique (half + half) x (count_leading_zeros half (x / divisor))
+      (suc place + half) (omega only adds_up)
+      (rw (pow-add 2 (suc place) half) above)
+      (omega only (below, pow-add 2 (suc place) half,
+        ap (λ n. n * divisor) (pow-suc 2 place)))
+
+abbrev LeadingCount : (width answer x skipped : ℕ) → Type 0
+LeadingCount width answer x skipped =
+    (x < 2 ^ width) × (skipped + width ≤ 64)
+    × (skipped + count_leading_zeros width x ≡ answer)
+
+after_high_half : (half answer x skipped : ℕ)
+    → LeadingCount (half + half) answer x skipped
+    → let high = x / 2 ^ half in
+      LeadingCount half answer
+        (cond (not (eqb high 0)) high x) (cond (eqb high 0) (skipped + half) skipped)
+after_high_half half answer x skipped (fits, room, sum) =
+    let high = x / 2 ^ half in
+    by_test (eqb high 0) (λ is_zero.
+      let below_one : x < 1 * 2 ^ half =
+        (div-lt_iff_lt-mul {x = x} {y = 1} (two-pow-pos half)).0 (grind_qf only is_zero) in
+      let upper : x < 2 ^ half = omega only below_one in
+      rw is_zero (upper, omega only room, omega only (sum, wider_leading half half x upper)))
+      λ nonzero. rw nonzero (div-two-pow-lt half half fits, omega only room,
+        ap (λ count. skipped + count) (leading_in_high_half half x (grind_qf only nonzero) fits) ∙ sum)
+
+last_leading_bit : (x : ℕ) → x < 2 → bit_xor x 1 ≡ count_leading_zeros 1 x
+unfolding count_leading_zeros
+last_leading_bit zero _ = refl
+last_leading_bit (suc zero) _ = refl
+last_leading_bit (suc (suc _)) never = absurd (omega only never)
+
+finish_leading_count : (answer x skipped : ℕ)
+    → LeadingCount 1 answer x skipped → wrap (bit_xor x 1 + skipped + 0) ≡ answer
+finish_leading_count answer x skipped (fits, room, sum) =
+    omega only (last_leading_bit x fits, count_leading_zeros-le 1 x, room, sum)
+
+mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Computation} {h : Heap}
+    {from : ℕ} (to : ℕ) {s : Core} where
+  run_skip_zero_high_half : (half answer : ℕ)
+      → half < 64
+      → SkipZeroHighHalf half at from to
+      → LeadingCount (half + half) answer (s.register Rax) (s.register Rdx)
+      → ((t : Core) → kept t ≡ kept s → LeadingCount half answer (t.register Rax) (t.register Rdx)
+        → At aim tree h to t)
+      → At aim tree h from s
+  run_skip_zero_high_half half answer valid_shift code before rest =
+      let amount : half % 64 ≡ half = mod-eq_of_lt valid_shift in
+      let increment : wrap (s.register Rdx + half + 0) ≡ s.register Rdx + half =
+        omega only before.1 in
+      let after = after_high_half half answer (s.register Rax) (s.register Rdx) before in
+      let tail = code.rest.rest.rest in
+      go code.first tt tt refl (go code.rest.first tt tt refl (go code.rest.rest.first tt tt refl (
+        go tail.first tt tt refl (go tail.rest.first tt tt refl (
+          go tail.rest.rest.first refl tt refl (go tail.rest.rest.rest refl tt refl (
+            rest _ refl (rw (amount, increment) after))))))))
+
+mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Computation} {h : Heap}
+    {from : ℕ} (to : ℕ) {s : Core} where
+  run_leading_zeros_word :
+      LeadingZerosWord at from to
+      → WithWord aim tree h to s (count_leading_zeros 64 (s.register Rax))
+      → At aim tree h from s
+  run_leading_zeros_word code rest = assuming λ _ words.
+      let answer = count_leading_zeros 64 (s.register Rax) in
+      let blocks = code.rest in
+      let later = blocks.rest.rest.rest in
+      go code.first tt tt refl (
+        run_skip_zero_high_half at _ 32 answer omega blocks.first
+            (words.register Rax, omega, omega) λ _ k32 p32.
+          run_skip_zero_high_half at _ 16 answer omega blocks.rest.first p32 λ _ k16 p16.
+            run_skip_zero_high_half at _ 8 answer omega blocks.rest.rest.first p16 λ _ k8 p8.
+              run_skip_zero_high_half at _ 4 answer omega later.first p8 λ _ k4 p4.
+                run_skip_zero_high_half at _ 2 answer omega later.rest.first p4 λ _ k2 p2.
+                  run_skip_zero_high_half at _ 1 answer omega later.rest.rest.first p2 λ _ k1 p1.
+                    let finish = later.rest.rest.rest in
+                    go finish.first tt tt refl (go finish.rest tt tt refl (
+                      rest _ (k1 ∙ k2 ∙ k4 ∙ k8 ∙ k16 ∙ k32)
+                        (finish_leading_count answer _ _ p1))))
 
 -- A set bit stops the count.
 stops_at : (total more y : ℕ)
@@ -404,8 +501,8 @@ mod _ (at : Placement) {this : Activation at.image} (aim : Aim this) (tree : Com
       → At aim tree h from s
   run_on_bits leading_zeros result _ code gives rest =
       run_zero_extend at _ (int_width ty) code.first (
-        go_any code.rest.first tt tt λ count counts. go code.rest.rest tt tt refl (
-          counted (is_above (to_bits ty a)) result gives rest _ refl (
+        run_leading_zeros_word at _ code.rest.first λ _ keeps counts. go code.rest.rest tt tt refl (
+          counted (is_above (to_bits ty a)) result gives rest _ keeps (
             rw (counts, zero_extended, (width_is_power ty is_sized).3)
               (leading_in_word (width ty) _ (word_width ty is_sized) (to_bits-lt ty a)))))
   run_on_bits trailing_zeros result _ code gives rest =

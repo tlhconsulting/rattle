@@ -84,6 +84,10 @@ number-integer-impl-Codegen-a-integer_unary-returns known = elim known.match-op.
   | inr (inr (inr (inr way))) ↦ grind (usual, appending)
 ]
 
+pub number-integer-impl-Codegen-a-leading_zeros_word-returns :
+    goal.number-integer-impl-Codegen-a-leading_zeros_word-returns-goal
+number-integer-impl-Codegen-a-leading_zeros_word-returns known = grind (usual, appending)
+
 pub number-integer-impl-Codegen-a-move_bits-returns :
     goal.number-integer-impl-Codegen-a-move_bits-returns-goal
 number-integer-impl-Codegen-a-move_bits-returns known = grind (usual, appending)

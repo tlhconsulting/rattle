@@ -5,6 +5,8 @@
 
 #![total]
 
+use core::hint::black_box;
+
 const AT_COMPILE_TIME: u32 = 0x00f0u16.rotate_right(6).leading_zeros();
 
 fn counts() -> bool {
@@ -18,6 +20,19 @@ fn counts() -> bool {
         & (0x100usize.trailing_zeros() == 8)
 }
 
+fn leading_zeros_at_runtime() -> bool {
+    let zero = black_box(0u64);
+    let one = black_box(1u64);
+    let high = black_box(1u64 << 63);
+
+    (zero.leading_zeros() == 64)
+        & (one.leading_zeros() == 63)
+        & (high.leading_zeros() == 0)
+        & ((one as u8).leading_zeros() == 7)
+        & ((one as u16).leading_zeros() == 15)
+        & ((one as u32).leading_zeros() == 31)
+}
+
 fn rotations() -> bool {
     (0x81u8.rotate_left(9) == 0x03)
         & (0x8001u16.rotate_right(1) == 0xc000)
@@ -27,5 +42,5 @@ fn rotations() -> bool {
 }
 
 fn main() -> u8 {
-    if counts() & rotations() & (AT_COMPILE_TIME == 0) { 0 } else { 1 }
+    if counts() & leading_zeros_at_runtime() & rotations() & (AT_COMPILE_TIME == 0) { 0 } else { 1 }
 }

@@ -87,7 +87,7 @@ impl<'a> Codegen<'a> {
 
             UnaryOp::LeadingZeros => {
                 self.zero_extend(scalar.width());
-                self.emit(Bits(BitsOp::Lzcnt, Rax, Rax));
+                self.leading_zeros_word();
                 self.emit(Alu(AluOp::Sub, Rax, Imm(unused as i32)));
             }
             UnaryOp::TrailingZeros => {
@@ -103,6 +103,34 @@ impl<'a> Codegen<'a> {
             _ => return Err(Refusal::IllTyped),
         }
         Ok(())
+    }
+
+    /// Counts leading zeros on processors without LZCNT by halving the search range.
+    fn leading_zeros_word(&mut self)
+        ensures { Adds self.old self.new spec.LeadingZerosWord }
+    {
+        self.emit(Mov(Rdx, Imm(0)));
+        self.skip_zero_high_half(32);
+        self.skip_zero_high_half(16);
+        self.skip_zero_high_half(8);
+        self.skip_zero_high_half(4);
+        self.skip_zero_high_half(2);
+        self.skip_zero_high_half(1);
+        // The one remaining bit contributes one more leading zero if it is clear.
+        self.emit(Alu(AluOp::Xor, Rax, Imm(1)));
+        self.emit(Alu(AluOp::Add, Rax, Reg(Rdx)));
+    }
+
+    fn skip_zero_high_half(&mut self, half: u8)
+        ensures { Adds self.old self.new (spec.SkipZeroHighHalf half) }
+    {
+        self.emit(Mov(Rcx, Reg(Rax)));
+        self.emit(ShiftImm(ShiftOp::Shr, Rcx, half));
+        self.emit(Mov(Rsi, Reg(Rdx)));
+        self.emit(Alu(AluOp::Add, Rsi, Imm(half as i32)));
+        self.emit(Alu(AluOp::Cmp, Rcx, Imm(0)));
+        self.emit(Cmov(NotEqual, Rax, Rcx));
+        self.emit(Cmov(Equal, Rdx, Rsi));
     }
 
     fn reverse_in(&mut self, op: UnaryOp, scalar: Scalar)

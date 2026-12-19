@@ -14,7 +14,7 @@ from Rattle.assembler.specs.Assembler use
     Binds, Fragment, Is, Nothing, RefersToLabel, When, WithLabel, ◌▹◌
 from Rattle.assembler.specs.Machine use bit, bit_count
 from Rattle.x64_refinement.specs.Instructions use
-    Adc, Add, Alu, AluOp, And, Below, Bits, Cmov, Cmp, Condition, Equal, Imm, Jump, Less, Lzcnt,
+    Adc, Add, Alu, AluOp, And, Below, Bits, Cmov, Cmp, Condition, Equal, Imm, Jump, Less,
     Mov, MovAbs, Mul, NotEqual, Or, Popcnt, R11, R8, Rax, Rcx, Rdi, Rdx, Reg, Register, Rsi, Sar,
     Shift, ShiftImm, ShiftOp, Shl, Shr, Source, Sub, Tzcnt, Xor
 from Rattle.x64_refinement.specs.Internal.Codegen use
@@ -188,12 +188,29 @@ abbrev pub ReverseIn : UnaryOp → Scalar → Fragment
 ReverseIn operator kind =
     Reverse operator Rax ▹ Is (ShiftImm (rightward (has_sign kind)) Rax (64 - bits_in kind))
 
+abbrev pub SkipZeroHighHalf : ℕ → Fragment
+SkipZeroHighHalf half =
+    Is (Mov Rcx (Reg Rax))
+    ▹ Is (ShiftImm Shr Rcx half)
+    ▹ Is (Mov Rsi (Reg Rdx))
+    ▹ Is (Alu Add Rsi (small half))
+    ▹ Is (Alu Cmp Rcx (small 0))
+    ▹ Is (Cmov NotEqual Rax Rcx)
+    ▹ Is (Cmov Equal Rdx Rsi)
+
+abbrev pub LeadingZerosWord : Fragment
+LeadingZerosWord =
+    Is (Mov Rdx (small 0))
+    ▹ SkipZeroHighHalf 32 ▹ SkipZeroHighHalf 16 ▹ SkipZeroHighHalf 8
+    ▹ SkipZeroHighHalf 4 ▹ SkipZeroHighHalf 2 ▹ SkipZeroHighHalf 1
+    ▹ Is (Alu Xor Rax (small 1)) ▹ Is (Alu Add Rax (Reg Rdx))
+
 abbrev pub IntegerUnary : UnaryOp → Scalar → Fragment
 IntegerUnary (abs mode) kind =
     SignOf Rcx Rax true ▹ Is (Alu Or Rcx (small 1)) ▹ ExactProduct true ▹ Narrow mode kind true
 IntegerUnary leading_zeros kind =
     ZeroExtendTo (scalar_width kind)
-    ▹ Is (Bits Lzcnt Rax Rax)
+    ▹ LeadingZerosWord
     ▹ Is (Alu Sub Rax (small (64 - bits_in kind)))
 IntegerUnary trailing_zeros kind = Mask Or Rax (2 ^ 64 - 2 ^ bits_in kind) ▹ Is (Bits Tzcnt Rax Rax)
 IntegerUnary count_ones kind = ZeroExtendTo (scalar_width kind) ▹ Is (Bits Popcnt Rax Rax)
