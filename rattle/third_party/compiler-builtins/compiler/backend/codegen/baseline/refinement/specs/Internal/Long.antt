@@ -8,7 +8,7 @@ from Rattle.assembler.specs.Assembler use
 from Rattle.assembler.specs.Machine use bit
 from Rattle.x64_refinement.specs.Instructions use
     Above, AboveOrEqual, Adc, Add, Address, Alu, AluOp, And, Below, BelowOrEqual, Bits, BitsOp,
-    Cmov, Cmp, Condition, Div, Equal, Imul, Jump, JumpIf, Lzcnt, Mem, Mov, Mul, NotEqual, Or,
+    Cmov, Cmp, Condition, Div, Equal, Imul, Jump, JumpIf, Mem, Mov, Mul, NotEqual, Or,
     Popcnt, R10, R11, R8, R9, Rax, Rbp, Rcx, Rdi, Rdx, Reg, Register, Rsi, Sbb, Set, Shift,
     ShiftImm, Shl, Shr, Sub, Tzcnt, Xor
 from Rattle.x64_refinement.specs.Internal.Call use WordOf
@@ -19,7 +19,7 @@ from Rattle.x64_refinement.specs.Internal.Frame use
     Plan, an_int, below, deeper, home, is_long, is_signed_long, local_repr, plus
 from Rattle.x64_refinement.specs.Internal.Number.Float use Mask, SetBit
 from Rattle.x64_refinement.specs.Internal.Number.Integer use
-    CarrylessProduct, Funnel, MoveByMask, Ordering, Reverse, SignOf, all_ones, less
+    CarrylessProduct, Funnel, LeadingZerosWord, MoveByMask, Ordering, Reverse, SignOf, all_ones, less
 from RattleLanguage.Syntax use
     BinaryOp, Local, Mode, Operand, UnaryOp, abs, add, bit_and, bit_deposit, bit_extract, bit_nand,
     bit_or, bit_xor, carryless_mul, count_ones, div, eq, ge, gt, le, leading_zeros, lt, mul, ne,
@@ -50,6 +50,16 @@ InvertPair = Is (Alu Xor Rax all_ones) ▹ Is (Alu Xor Rdx all_ones)
 
 abbrev pub AddHalves : Fragment
 AddHalves = Is (Alu Add Rax (Reg Rdx)) ▹ Is (Mov Rdx (small 0))
+
+abbrev pub LeadingZerosPair : Fragment
+LeadingZerosPair =
+    Is (Mov Rdi (Reg Rdx))
+    ▹ LeadingZerosWord
+    ▹ Is (Mov Rdx (Reg Rax)) ▹ Is (Mov Rax (Reg Rdi)) ▹ Is (Mov Rdi (Reg Rdx))
+    ▹ LeadingZerosWord
+    ▹ Is (Mov Rdx (Reg Rdi)) ▹ Is (Mov Rcx (small 0))
+    ▹ Is (Alu Cmp Rax (small 64)) ▹ Is (Cmov NotEqual Rdx Rcx)
+    ▹ AddHalves
 
 abbrev pub CountZeros : BitsOp → (first second : Register) → Fragment
 CountZeros operator first second =
@@ -447,7 +457,7 @@ mod _ (plan : Plan) where
       ▹ NegateIf Rax Rdx Rcx
       ▹ Widen depth false
       ▹ NarrowLong (four_words depth) mode signed false
-  PairUnaryAs _ _ leading_zeros _ = CountZeros Lzcnt Rdx Rax
+  PairUnaryAs _ _ leading_zeros _ = LeadingZerosPair
   PairUnaryAs _ _ trailing_zeros _ = CountZeros Tzcnt Rax Rdx
   PairUnaryAs _ _ count_ones _ = Is (Bits Popcnt Rax Rax) ▹ Is (Bits Popcnt Rdx Rdx) ▹ AddHalves
   PairUnaryAs _ _ swap_bytes source = ReversePair swap_bytes source

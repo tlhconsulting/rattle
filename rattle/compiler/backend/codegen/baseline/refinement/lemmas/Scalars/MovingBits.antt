@@ -9,7 +9,7 @@ from Prim.Native.Nat use
 from Rattle.assembler.specs.Assembler use Is, Placement, ◌▹◌
 from Rattle.assembler.specs.Machine use Core, negate, signed_shr, wrap
 from RattleFunction.Proofs.Blocks use by_test
-from Rattle.x64_refinement.specs.Instructions use Or, Rax, Rcx, Rdx, Shift, ShiftImm
+from Rattle.x64_refinement.specs.Instructions use Or, Rax, Rcx, Rdx, Rsi, Shift, ShiftImm
 from Rattle.x64_refinement.specs.Internal.Codegen use Extend, int_width
 from Rattle.x64_refinement.specs.Internal.Frame use an_int
 from Rattle.x64_refinement.specs.Internal.Number.Integer use
@@ -26,11 +26,12 @@ from Rattle.x64_refinement.specs.Lemmas.Scalars.Integers use
     shift_right-to_word, to_word
 from Rattle.x64_refinement.specs.Lemmas.Scalars.Masks use run_carryless_product, run_move_by_mask
 from Rattle.x64_refinement.specs.Lemmas.Scalars.Operators use word_width
+from Rattle.x64_refinement.specs.Lemmas.Scalars.Pairs use Changes
 from Rattle.x64_refinement.specs.Lemmas.Scalars.Ranges use fits-floor_div, fits-wrap, to_bits-wrap
 from Rattle.x64_refinement.specs.Lemmas.Scalars.Results use WithValue, WithWord
 from Rattle.x64_refinement.specs.Lemmas.Scalars.Shuffles use
-    funneled, origin, reversed, reversed-lt, reversed_bit, run_funnel, run_reverse, run_zero_extend,
-    width_is_power
+    changes_twice, funneled, origin, reversed, reversed-lt, reversed_bit, run_funnel, run_reverse,
+    run_zero_extend, width_is_power
 from Rattle.x64_refinement.specs.Lemmas.Scalars.Wide.Counts use
     few_places, from_lowest, is_above, is_under, same_leading, same_trailing, trailing_step,
     wider_leading
@@ -64,6 +65,7 @@ from native.Bool use eqb, ltb
 from native.Nat use
     add-mod-mod, div-lt_iff_lt-mul, le-div_iff_mul-le, mod-eq_of_lt, mod-lt, pow-add, pow-suc
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use [], ◌∷◌
 from std.Logic use inl, ◌⊎◌
 from std.Option use some
 from std.Path use ap, ap₂, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -155,7 +157,8 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
       → half < 64
       → SkipZeroHighHalf half at from to
       → LeadingCount (half + half) answer (s.register Rax) (s.register Rdx)
-      → ((t : Core) → kept t ≡ kept s → LeadingCount half answer (t.register Rax) (t.register Rdx)
+      → ((t : Core) → Changes [ Rax, Rcx, Rdx, Rsi ] s t
+        → LeadingCount half answer (t.register Rax) (t.register Rdx)
         → At aim tree h to t)
       → At aim tree h from s
   run_skip_zero_high_half half answer valid_shift code before rest =
@@ -167,13 +170,15 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
       go code.first tt tt refl (go code.rest.first tt tt refl (go code.rest.rest.first tt tt refl (
         go tail.first tt tt refl (go tail.rest.first tt tt refl (
           go tail.rest.rest.first refl tt refl (go tail.rest.rest.rest refl tt refl (
-            rest _ refl (rw (amount, increment) after))))))))
+            rest _ (record { keeps = refl; others = λ _ is_other. grind_qf only is_other })
+              (rw (amount, increment) after))))))))
 
 mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Computation} {h : Heap}
     {from : ℕ} (to : ℕ) {s : Core} where
-  run_leading_zeros_word :
+  pub run_leading_zeros_word :
       LeadingZerosWord at from to
-      → WithWord aim tree h to s (count_leading_zeros 64 (s.register Rax))
+      → ((t : Core) → Changes [ Rax, Rcx, Rdx, Rsi ] s t
+        → t.register Rax ≡ count_leading_zeros 64 (s.register Rax) → At aim tree h to t)
       → At aim tree h from s
   run_leading_zeros_word code rest = assuming λ _ words.
       let answer = count_leading_zeros 64 (s.register Rax) in
@@ -188,8 +193,13 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
                 run_skip_zero_high_half at _ 2 answer omega later.rest.first p4 λ _ k2 p2.
                   run_skip_zero_high_half at _ 1 answer omega later.rest.rest.first p2 λ _ k1 p1.
                     let finish = later.rest.rest.rest in
+                    let passes = changes_twice k32 (changes_twice k16 (changes_twice k8
+                      (changes_twice k4 (changes_twice k2 k1)))) in
                     go finish.first tt tt refl (go finish.rest tt tt refl (
-                      rest _ (k1 ∙ k2 ∙ k4 ∙ k8 ∙ k16 ∙ k32)
+                      rest _ (changes_twice
+                          (record { keeps = refl; others = λ _ is_other. grind_qf only is_other })
+                          (changes_twice passes
+                            (record { keeps = refl; others = λ _ is_other. grind_qf only is_other })))
                         (finish_leading_count answer _ _ p1))))
 
 -- A set bit stops the count.
@@ -501,8 +511,8 @@ mod _ (at : Placement) {this : Activation at.image} (aim : Aim this) (tree : Com
       → At aim tree h from s
   run_on_bits leading_zeros result _ code gives rest =
       run_zero_extend at _ (int_width ty) code.first (
-        run_leading_zeros_word at _ code.rest.first λ _ keeps counts. go code.rest.rest tt tt refl (
-          counted (is_above (to_bits ty a)) result gives rest _ keeps (
+        run_leading_zeros_word at _ code.rest.first λ _ changes counts. go code.rest.rest tt tt refl (
+          counted (is_above (to_bits ty a)) result gives rest _ changes.keeps (
             rw (counts, zero_extended, (width_is_power ty is_sized).3)
               (leading_in_word (width ty) _ (word_width ty is_sized) (to_bits-lt ty a)))))
   run_on_bits trailing_zeros result _ code gives rest =

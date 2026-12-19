@@ -6,11 +6,12 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Machine use Core
-from Rattle.x64_refinement.specs.Instructions use Lzcnt, Rax, Rcx, Rdx, Tzcnt
-from Rattle.x64_refinement.specs.Internal.Long use CountZeros
+from Rattle.x64_refinement.specs.Instructions use Rax, Rcx, Rdi, Rdx, Rsi, Tzcnt
+from Rattle.x64_refinement.specs.Internal.Long use CountZeros, LeadingZerosPair
 from Rattle.x64_refinement.specs.Lemmas.Activation use
     Activation, Aim, At, Heap, assuming, go, go_any
-from Rattle.x64_refinement.specs.Lemmas.Scalars.Pairs use Changes
+from Rattle.x64_refinement.specs.Lemmas.Scalars.MovingBits use run_leading_zeros_word
+from Rattle.x64_refinement.specs.Lemmas.Scalars.Pairs use Changes, is_among
 from Rattle.x64_refinement.specs.Lemmas.Scalars.Wide.Counts use trailing_step
 from RattleFunction.Proofs.Blocks use by_test
 from RattleLemmas.Bits use count_leading_zeros, count_low_ones, count_ones, count_trailing_zeros
@@ -20,7 +21,7 @@ from RattleLemmas.Proofs.Bits.Counting use
 from RattleMachine.Thread use Computation
 from native.Bool use eqb
 from native.Nat use mul-le-mul, pow-add
-from std.Bool use cond, not
+from std.Bool use cond, false, not
 from std.List use [], ◌∷◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -103,35 +104,41 @@ sum_is_small : (first second : ℕ)
     → (first + cond (not (eqb first 64)) 0 second + 0) % 2 ^ 64 ≡ both_counts first second
 sum_is_small _ _ are_small = grind_qf only are_small
 
-flipped_sum_is_small : (first second : ℕ)
-    → (first ≤ 64) × (second ≤ 64)
-    → (cond (not (eqb first 64)) 0 second + first + 0) % 2 ^ 64 ≡ both_counts first second
-flipped_sum_is_small _ _ are_small = grind_qf only are_small
-
 mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Computation} {h : Heap}
     {from : ℕ} (to : ℕ) {s : Core} where
   pub run_leading_zeros :
-      CountZeros Lzcnt Rdx Rax at from to
+      LeadingZerosPair at from to
       → ((t : Core)
-          → Changes [ Rax, Rcx, Rdx ] s t
+          → Changes [ Rax, Rcx, Rdx, Rsi, Rdi ] s t
           → (t.register Rax ≡ count_leading_zeros 128 (pair s)) × (t.register Rdx ≡ 0)
           → At aim tree h to t)
       → At aim tree h from s
   run_leading_zeros code rest = assuming λ _ words.
-      let later = code.rest.rest.rest in
-      go_any code.first tt tt λ first is_first. go_any code.rest.first tt tt λ second is_second.
-        go code.rest.rest.first tt tt refl (
-          go later.first tt tt refl (
-            go later.rest.first refl tt refl (
-              go later.rest.rest.first tt tt refl (
-                go later.rest.rest.rest tt tt refl (
-                  rest _ (record { keeps = refl; others = λ _ is_other. grind_qf only is_other })
-                    (rw (is_first, is_second)
-                        (flipped_sum_is_small _ _ (count_leading_zeros-le 64 (s.register Rdx),
-                            count_leading_zeros-le 64 (s.register Rax))
-                          ∙ leading_in_both (s.register Rax) (s.register Rdx)
-                              (words.register Rax, words.register Rdx)),
-                      refl))))))
+      let swap = code.rest.rest in
+      let finish = swap.rest.rest.rest.rest in
+      go code.first tt tt refl (
+        run_leading_zeros_word at _ code.rest.first λ _ lower low_count.
+          go swap.first tt tt refl (go swap.rest.first tt tt refl (go swap.rest.rest.first tt tt refl (
+            run_leading_zeros_word at _ swap.rest.rest.rest.first λ _ upper high_count.
+              let first = high_count ∙ ap (count_leading_zeros 64) (lower.others Rdi refl) in
+              let second = upper.others Rdi refl ∙ low_count in
+              let add = finish.rest.rest.rest.rest in
+              go finish.first tt tt refl (go finish.rest.first tt tt refl (
+                go finish.rest.rest.first tt tt refl (go finish.rest.rest.rest.first refl tt refl (
+                  go add.first tt tt refl (go add.rest tt tt refl (
+                    rest _ (record {
+                        keeps = upper.keeps ∙ lower.keeps;
+                        others = λ r is_other.
+                          let untouched : is_among r [ Rax, Rcx, Rdx, Rsi ] ≡ false =
+                            grind_qf only is_other in
+                          grind_qf only (is_other, lower.others r untouched, upper.others r untouched);
+                      })
+                      (rw (first, second)
+                          (sum_is_small _ _ (count_leading_zeros-le 64 (s.register Rdx),
+                              count_leading_zeros-le 64 (s.register Rax))
+                            ∙ leading_in_both (s.register Rax) (s.register Rdx)
+                                (words.register Rax, words.register Rdx)),
+                        refl)))))))))))
 
   pub run_trailing_zeros :
       CountZeros Tzcnt Rax Rdx at from to

@@ -38,6 +38,10 @@ pub long-impl-Codegen-a-load_long-returns-clause-emits :
     goal.long-impl-Codegen-a-load_long-returns-clause-emits-goal
 long-impl-Codegen-a-load_long-returns-clause-emits known = grind (usual, appending)
 
+pub long-impl-Codegen-a-leading_zeros_pair-returns :
+    goal.long-impl-Codegen-a-leading_zeros_pair-returns-goal
+long-impl-Codegen-a-leading_zeros_pair-returns known = grind (usual, appending)
+
 pub long-impl-Codegen-a-narrow_long-returns : goal.long-impl-Codegen-a-narrow_long-returns-goal
 long-impl-Codegen-a-narrow_long-returns known = grind (usual, appending)
 

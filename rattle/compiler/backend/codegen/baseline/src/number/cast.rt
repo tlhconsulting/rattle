@@ -112,7 +112,7 @@ impl<'a> Codegen<'a> {
         self.sign_of(Rcx, Rdx, long.signed);
         self.emit(Alu(AluOp::Xor, Rax, Reg(Rcx)));
         self.emit(Alu(AluOp::Xor, Rdx, Reg(Rcx)));
-        self.count_zeros(BitsOp::Lzcnt, Rdx, Rax);
+        self.leading_zeros_pair();
         self.emit(Mov(Rcx, Imm(128)));
         self.emit(Alu(AluOp::Sub, Rcx, Reg(Rax)));
         self.excess(63);

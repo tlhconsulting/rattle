@@ -194,7 +194,7 @@ impl<'a> Codegen<'a> {
                 self.narrow_long(exact, mode, long, false);
             }
 
-            UnaryOp::LeadingZeros => self.count_zeros(BitsOp::Lzcnt, Rdx, Rax),
+            UnaryOp::LeadingZeros => self.leading_zeros_pair(),
             UnaryOp::TrailingZeros => self.count_zeros(BitsOp::Tzcnt, Rax, Rdx),
             UnaryOp::CountOnes => {
                 self.emit(Bits(BitsOp::Popcnt, Rax, Rax));
@@ -213,6 +213,24 @@ impl<'a> Codegen<'a> {
     {
         self.emit(Alu(AluOp::Xor, Rax, Imm(-1)));
         self.emit(Alu(AluOp::Xor, Rdx, Imm(-1)));
+    }
+
+    pub fn leading_zeros_pair(&mut self)
+        ensures { Adds self.old self.new spec.LeadingZerosPair }
+    {
+        // Save the high word, then swap it with the low word's count.
+        self.emit(Mov(Rdi, Reg(Rdx)));
+        self.leading_zeros_word();
+        self.emit(Mov(Rdx, Reg(Rax)));
+        self.emit(Mov(Rax, Reg(Rdi)));
+        self.emit(Mov(Rdi, Reg(Rdx)));
+        self.leading_zeros_word();
+
+        self.emit(Mov(Rdx, Reg(Rdi)));
+        self.emit(Mov(Rcx, Imm(0)));
+        self.emit(Alu(AluOp::Cmp, Rax, Imm(64)));
+        self.emit(Cmov(NotEqual, Rdx, Rcx));
+        self.add_halves();
     }
 
     /// The second word counts only if the first is zero.

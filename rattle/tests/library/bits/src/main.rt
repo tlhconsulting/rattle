@@ -31,6 +31,11 @@ fn leading_zeros_at_runtime() -> bool {
         & ((one as u8).leading_zeros() == 7)
         & ((one as u16).leading_zeros() == 15)
         & ((one as u32).leading_zeros() == 31)
+        & (black_box(0u128).leading_zeros() == 128)
+        & (black_box(1u128).leading_zeros() == 127)
+        & (black_box(1u128 << 63).leading_zeros() == 64)
+        & (black_box(1u128 << 64).leading_zeros() == 63)
+        & (black_box(i128::MIN).leading_zeros() == 0)
 }
 
 fn rotations() -> bool {

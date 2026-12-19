@@ -8,7 +8,7 @@ from Rattle.assembler.specs.Assembler use
     Binds, Fragment, Given, Is, Label, RefersToLabel, WithLabel, ◌▹◌
 from Rattle.assembler.specs.Machine use bit
 from Rattle.x64_refinement.specs.Instructions use
-    AboveOrEqual, Add, Alu, AluOp, And, Below, BelowOrEqual, Cmov, Cmp, Condition, JumpIf, Lzcnt,
+    AboveOrEqual, Add, Alu, AluOp, And, Below, BelowOrEqual, Cmov, Cmp, Condition, JumpIf,
     Mov, Or, Parity, R8, R9, Rax, Rcx, Rdx, Reg, Rsi, Set, ShiftImm, Shl, Shr, Sub, Tzcnt, Xor
 from Rattle.x64_refinement.specs.Internal.Call use WordOf
 from Rattle.x64_refinement.specs.Internal.Codegen use
@@ -17,7 +17,8 @@ from Rattle.x64_refinement.specs.Internal.Codegen use
 from Rattle.x64_refinement.specs.Internal.Frame use
     Plan, Repr, a_float, is_long, is_signed_long, scalar_repr
 from Rattle.x64_refinement.specs.Internal.Long use
-    CountZeros, LoadLong, LoadPair, LongShift, NarrowLong, Widen, four_words, is_signed_operand,
+    CountZeros, LeadingZerosPair, LoadLong, LoadPair, LongShift, NarrowLong, Widen, four_words,
+    is_signed_operand,
     widened
 from Rattle.x64_refinement.specs.Internal.Number.Float use
     CompareFloats, FloatToSigned, Mask, SignedToFloat, exponent_bias, fraction_bits,
@@ -81,7 +82,7 @@ mod _ (plan : Plan) where
       ▹ SignOf Rcx Rdx signed
       ▹ Is (Alu Xor Rax (Reg Rcx))
       ▹ Is (Alu Xor Rdx (Reg Rcx))
-      ▹ CountZeros Lzcnt Rdx Rax
+      ▹ LeadingZerosPair
       ▹ Is (Mov Rcx (small 128))
       ▹ Is (Alu Sub Rcx (Reg Rax))
       ▹ Excess 63
