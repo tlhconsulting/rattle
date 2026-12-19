@@ -140,6 +140,22 @@ all_there (f ∷ fs) = all_there fs
 pub always_runs : (i : Inst) → runs i ≡ true
 always_runs i = all_there (beyond i)
 
+abbrev in_sandy_bridge : Feature → Bool
+in_sandy_bridge Feature.ssse3 = true
+in_sandy_bridge Feature.sse41 = true
+in_sandy_bridge Feature.sse42 = true
+in_sandy_bridge Feature.popcnt = true
+in_sandy_bridge Feature.avx = true
+in_sandy_bridge Feature.avx2 = false
+in_sandy_bridge Feature.bmi1 = false
+in_sandy_bridge Feature.bmi2 = false
+in_sandy_bridge Feature.lzcnt = false
+in_sandy_bridge Feature.fma = false
+
+-- As with the v3 check, the baseline features and OS support for AVX are assumed.
+abbrev pub runs_on_sandy_bridge : Inst → Bool
+runs_on_sandy_bridge i = all (beyond i) in_sandy_bridge
+
 abbrev pub needs : Inst → List F.Feature
 needs i = F.cmov ∷ F.sse ∷ F.sse2 ∷ map feature (beyond i)
 
